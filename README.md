@@ -126,19 +126,13 @@ With `IG_ACCESS_TOKEN`, `MCP_AUTH_PASSWORD` is required: the server refuses to s
 
 ### 2. Start the server and expose it over HTTPS
 
-**Option 1: Cloudflare Tunnel (for a quick test).** Start the server:
+**Option 1: Cloudflare Tunnel (for a quick test).** Install [cloudflared](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/) (Windows: `winget install --id Cloudflare.cloudflared`) and run:
 
 ```powershell
-npm run start:http
+npm run tunnel
 ```
 
-In a second terminal, open a tunnel ([cloudflared](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/) must be installed):
-
-```powershell
-cloudflared tunnel --url http://localhost:3000
-```
-
-The tunnel prints an address like `https://xxxx.trycloudflare.com`. Put it in `PUBLIC_URL` in `.env` and restart the server. This address changes every time (and so does the Instagram redirect URI). For permanent use, take a named Cloudflare tunnel or option 2.
+It opens a free quick tunnel (`https://xxxx.trycloudflare.com`), starts the server with that address as `PUBLIC_URL` and prints the URL to add to Claude. Ctrl+C stops both. The address changes on every start, so update the connector in Claude (and the Instagram redirect URI) after a restart. For permanent use, take a named Cloudflare tunnel or option 2.
 
 **Option 2: VPS or Docker (permanent).**
 
@@ -271,6 +265,7 @@ src/
     oauth.ts            # OAuth 2.1 server (DCR + PKCE) for Claude
     pages.ts            # consent and accounts pages (HTML)
     i18n.ts             # page texts in English, Russian and Uzbek
+scripts/tunnel.mjs      # npm run tunnel: Cloudflare quick tunnel + HTTP server
 test/                   # offline end-to-end tests (node:test)
 .github/workflows/ci.yml
 ```

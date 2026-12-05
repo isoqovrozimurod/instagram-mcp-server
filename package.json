@@ -24,6 +24,7 @@
     "start:http": "node dist/index.js --http",
     "dev": "tsx src/index.ts",
     "dev:http": "tsx src/index.ts --http",
+    "tunnel": "npm run build && node scripts/tunnel.mjs",
     "check": "node dist/index.js --check",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "npm run build && node --test --test-concurrency=1 test/*.test.mjs"

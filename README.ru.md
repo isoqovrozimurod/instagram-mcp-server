@@ -126,19 +126,13 @@ IG_APP_SECRET=...
 
 ### 2. Запустите сервер и откройте его по HTTPS
 
-**Вариант 1: Cloudflare Tunnel (для быстрой проверки).** Запустите сервер:
+**Вариант 1: Cloudflare Tunnel (для быстрой проверки).** Установите [cloudflared](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/) (Windows: `winget install --id Cloudflare.cloudflared`) и запустите:
 
 ```powershell
-npm run start:http
+npm run tunnel
 ```
 
-Во втором терминале откройте туннель (нужен установленный [cloudflared](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/)):
-
-```powershell
-cloudflared tunnel --url http://localhost:3000
-```
-
-Туннель выдаст адрес вида `https://xxxx.trycloudflare.com`. Впишите его в `PUBLIC_URL` в `.env` и перезапустите сервер. Этот адрес меняется при каждом запуске (а вместе с ним и redirect URI для Instagram). Для постоянной работы используйте именованный туннель Cloudflare или вариант 2.
+Команда открывает бесплатный быстрый туннель (`https://xxxx.trycloudflare.com`), запускает сервер с этим адресом в `PUBLIC_URL` и выводит адрес для Claude. Ctrl+C останавливает оба процесса. Адрес меняется при каждом запуске, поэтому после перезапуска обновите коннектор в Claude (и redirect URI для Instagram). Для постоянной работы используйте именованный туннель Cloudflare или вариант 2.
 
 **Вариант 2: VPS или Docker (постоянно).**
 
@@ -271,6 +265,7 @@ src/
     oauth.ts            # OAuth 2.1 сервер (DCR + PKCE) для Claude
     pages.ts            # страницы подтверждения и аккаунтов (HTML)
     i18n.ts             # тексты страниц на английском, русском и узбекском
+scripts/tunnel.mjs      # npm run tunnel: быстрый туннель Cloudflare + HTTP-сервер
 test/                   # офлайн e2e-тесты (node:test)
 .github/workflows/ci.yml
 ```

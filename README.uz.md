@@ -126,19 +126,13 @@ IG_APP_SECRET=...
 
 ### 2. Serverni ishga tushiring va HTTPS orqali chiqaring
 
-**Variant 1: Cloudflare Tunnel (tez sinash uchun).** Avval serverni ishga tushiring:
+**Variant 1: Cloudflare Tunnel (tez sinash uchun).** [cloudflared](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/) ni o'rnating (Windows: `winget install --id Cloudflare.cloudflared`) va ishga tushiring:
 
 ```powershell
-npm run start:http
+npm run tunnel
 ```
 
-Ikkinchi terminalda tunnelni oching ([cloudflared](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/) o'rnatilgan bo'lishi kerak):
-
-```powershell
-cloudflared tunnel --url http://localhost:3000
-```
-
-Tunnel `https://xxxx.trycloudflare.com` ko'rinishidagi manzil beradi. Uni `.env` dagi `PUBLIC_URL` ga yozing va serverni qayta ishga tushiring. Bu manzil har safar o'zgaradi (Instagram redirect URI'ni ham har safar yangilash kerak bo'ladi). Doimiy ishlatish uchun Cloudflare'ning nomlangan (named) tunnelidan yoki 2-variantdan foydalaning.
+Buyruq bepul quick tunnel ochadi (`https://xxxx.trycloudflare.com`), serverni shu manzil bilan (`PUBLIC_URL`) ishga tushiradi va Claude'ga qo'shiladigan manzilni chiqaradi. Ctrl+C ikkalasini to'xtatadi. Manzil har ishga tushganda o'zgaradi, shuning uchun qayta ishga tushirgandan keyin Claude'dagi connector'ni (va Instagram redirect URI'ni) yangilang. Doimiy ishlatish uchun Cloudflare'ning nomlangan (named) tunnelidan yoki 2-variantdan foydalaning.
 
 **Variant 2: VPS yoki Docker (doimiy).**
 
@@ -271,6 +265,7 @@ src/
     oauth.ts            # OAuth 2.1 server (DCR + PKCE) Claude uchun
     pages.ts            # ulanish va akkauntlar sahifalari (HTML)
     i18n.ts             # sahifa matnlari: ingliz, rus va o'zbek tillarida
+scripts/tunnel.mjs      # npm run tunnel: Cloudflare tezkor tunneli + HTTP server
 test/                   # oflayn e2e testlar (node:test)
 .github/workflows/ci.yml
 ```
