@@ -8,6 +8,7 @@ import type { OAuthClientInformationFull, OAuthTokenRevocationRequest, OAuthToke
 import { config } from '../config.js';
 import { ENV_ACCOUNT_KEY } from '../instagram/accounts.js';
 import type { JsonStore } from '../store.js';
+import { pickLang, type Lang } from './i18n.js';
 import { consentPage } from './pages.js';
 
 const PENDING_TTL_MS = 15 * 60 * 1000;
@@ -22,6 +23,8 @@ export interface PendingAuthorization {
   failedAttempts: number;
   /** Random `state` sent to Instagram; set only after the consent form was accepted. */
   igState?: string;
+  /** Language picked on the consent page (otherwise taken from the request). */
+  lang?: Lang;
 }
 
 interface AuthorizationCode {
@@ -112,6 +115,7 @@ export class McpOAuthProvider implements OAuthServerProvider {
       .type('html')
       .send(
         consentPage({
+          lang: p.lang ?? pickLang(res.req),
           requestId: p.id,
           clientName: p.client.client_name ?? 'MCP client',
           redirectHost,

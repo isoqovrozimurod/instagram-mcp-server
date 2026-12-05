@@ -185,6 +185,67 @@ describe('HTTP mode, private (password, several accounts)', () => {
     });
   });
 
+  describe('page languages', () => {
+    const get = async (path, headers = {}) => {
+      const r = await fetch(`${srv.base}${path}`, { headers, redirect: 'manual' });
+      return { status: r.status, html: await r.text(), setCookie: r.headers.get('set-cookie') ?? '' };
+    };
+
+    it('uses English by default', async () => {
+      const auth = await startAuthorization(srv.base);
+      assert.match(auth.html, /<html lang="en">/);
+      assert.match(auth.html, /Approve the connection/);
+      assert.match(auth.html, />Connect</);
+    });
+
+    it('follows the browser language', async () => {
+      const ru = await get('/', { 'Accept-Language': 'ru-RU,ru;q=0.9,en;q=0.8' });
+      assert.match(ru.html, /<html lang="ru">/);
+      assert.match(ru.html, /Instagram MCP server работает/);
+      const uz = await get('/', { 'Accept-Language': 'de-DE, uz;q=0.7, en;q=0.5' });
+      assert.match(uz.html, /Instagram MCP server ishlayapti/);
+      const other = await get('/', { 'Accept-Language': 'de-DE,fr;q=0.9' });
+      assert.match(other.html, /Instagram MCP server is running/);
+    });
+
+    it('?lang= switches the language and is remembered', async () => {
+      const r = await get('/?lang=uz', { 'Accept-Language': 'ru' });
+      assert.match(r.html, /<html lang="uz">/);
+      assert.match(r.setCookie, /igmcp_lang=uz/);
+      assert.match(r.setCookie, /SameSite=Lax/);
+      const again = await get('/', { Cookie: 'igmcp_lang=uz', 'Accept-Language': 'ru' });
+      assert.match(again.html, /<html lang="uz">/);
+      const bad = await get('/?lang=xx');
+      assert.match(bad.html, /<html lang="en">/);
+      assert.equal(bad.setCookie, '');
+    });
+
+    it('the consent page can switch language without losing the request', async () => {
+      const auth = await startAuthorization(srv.base);
+      let r = await form(srv.base, '/oauth/consent', { request_id: auth.requestId, action: 'lang', lang: 'ru' });
+      assert.equal(r.status, 200);
+      assert.match(r.headers.get('set-cookie') ?? '', /igmcp_lang=ru/);
+      let html = await r.text();
+      assert.match(html, /Подтвердите подключение/);
+      assert.match(html, />Подключить</);
+
+      r = await form(srv.base, '/oauth/consent', { request_id: auth.requestId, action: 'connect', password: 'wrong' });
+      assert.equal(r.status, 401);
+      html = await r.text();
+      assert.match(html, /Неверный пароль/);
+
+      r = await form(srv.base, '/oauth/consent', { request_id: auth.requestId, action: 'connect', password: PASSWORD });
+      assert.equal(r.status, 303);
+      assert.ok(new URL(r.headers.get('location')).searchParams.get('code'));
+    });
+
+    it('error pages are translated too', async () => {
+      const r = await form(srv.base, '/oauth/consent', { request_id: 'expired-request', action: 'deny' }, { 'Accept-Language': 'uz' });
+      assert.equal(r.status, 400);
+      assert.match(await r.text(), /So‘rov muddati tugagan/);
+    });
+  });
+
   describe('/accounts page', () => {
     let cookie;
     let csrf;
@@ -239,15 +300,29 @@ describe('HTTP mode, private (password, several accounts)', () => {
       const state = ig.searchParams.get('state');
       r = await fetch(`${srv.base}/oauth/instagram/callback?state=${state}&error=access_denied`, { redirect: 'manual' });
       assert.equal(r.status, 303);
-      assert.match(r.headers.get('location'), /^\/accounts\?error=/);
+      assert.equal(r.headers.get('location'), '/accounts?error=cancelled');
       r = await fetch(`${srv.base}/oauth/instagram/callback?state=${state}&error=access_denied`, { redirect: 'manual' });
       assert.equal(r.status, 400);
     });
 
+    it('translates error codes and never shows free text from the URL', async () => {
+      let r = await fetch(`${srv.base}/accounts?error=cancelled`, { headers: { Cookie: `${cookie}; igmcp_lang=ru` } });
+      assert.match(await r.text(), /Вход через Instagram отменён/);
+      r = await fetch(`${srv.base}/accounts?error=${encodeURIComponent('Call +1 555 0100 now')}&added=${encodeURIComponent('<b>x</b>')}`, {
+        headers: { Cookie: cookie },
+      });
+      const html = await r.text();
+      assert.ok(!html.includes('555 0100'));
+      assert.ok(!html.includes('<b>x</b>'));
+      assert.ok(!html.includes('class="error"'));
+      r = await fetch(`${srv.base}/accounts?added=${encodeURIComponent(`ig:${ACCOUNTS.second.igUserId}`)}`, { headers: { Cookie: cookie } });
+      assert.match(await r.text(), /@second_shop was added/);
+    });
+
     it('removes an account connected through Instagram', async () => {
-      const r = await form(srv.base, '/accounts/remove', { key: `ig:${ACCOUNTS.second.igUserId}`, csrf }, { Cookie: cookie });
+      const r = await form(srv.base, '/accounts/remove', { key: `ig:${ACCOUNTS.second.igUserId}`, csrf }, { Cookie: `${cookie}; igmcp_lang=uz` });
       assert.equal(r.status, 200);
-      assert.match(await r.text(), /serverdan o‘chirildi/);
+      assert.match(await r.text(), /@second_shop serverdan o‘chirildi/);
       assert.equal(readStore(dataDir).accounts[`ig:${ACCOUNTS.second.igUserId}`], undefined);
     });
 

@@ -152,9 +152,11 @@ Put a reverse proxy that provides HTTPS (Caddy, Nginx, Cloudflare) in front of i
 
 1. claude.ai → **Settings → Connectors → Add custom connector**.
 2. Enter `https://your-domain.com/mcp` as the URL (it must end with **/mcp**).
-3. Click **Connect**. The consent page opens (its texts are in Uzbek for now):
-   - in private mode, enter the password and click **"Ulash"** (*Connect*, with the existing accounts) or **"Instagram orqali yangi akkaunt qo'shish"** (*Add a new account with Instagram*);
-   - in public mode, click **"Instagram orqali kirish"** (*Log in with Instagram*).
+3. Click **Connect**. The consent page opens:
+   - in private mode, enter the password and click **Connect** (to use the existing accounts) or **Add a new account with Instagram**;
+   - in public mode, click **Log in with Instagram**.
+
+The server's pages (consent page, `/accounts`, home page) are in English, Russian and Uzbek: the language follows the browser and can be switched with **EN · RU · UZ** in the corner.
 
 The same connector appears automatically in Claude Desktop and the mobile apps: connecting once on claude.ai is enough.
 
@@ -171,8 +173,8 @@ Instead of tokens, accounts can be connected in the browser by logging in to Ins
 
 **Adding accounts (private mode):**
 
-- click **"Instagram orqali yangi akkaunt qo'shish"** (*Add a new account with Instagram*) while connecting the connector in Claude, or
-- open `https://your-domain.com/accounts` in a browser, enter the password and click **"Instagram orqali akkaunt qo'shish"** (*Add an account with Instagram*). The same page lists the connected accounts and lets you remove them. A new account is visible to Claude immediately, without reconnecting.
+- click **Add a new account with Instagram** while connecting the connector in Claude, or
+- open `https://your-domain.com/accounts` in a browser, enter the password and click **Add an account with Instagram**. The same page lists the connected accounts and lets you remove them. A new account is visible to Claude immediately, without reconnecting.
 
 Before adding another account, switch to that account on instagram.com (or log out and in again): Instagram connects the account you are currently logged in with.
 
@@ -248,7 +250,7 @@ Instagram login tokens last 60 days, and the server refreshes them automatically
 npm test
 ```
 
-The tests never touch the internet: with fake tokens and a temporary `DATA_DIR` they check stdio and HTTP modes (OAuth, PKCE, password, several accounts, `/accounts`, CSRF, public-mode isolation, read-only). GitHub Actions runs them on every push and pull request on Node 22/24 (Linux) and Node 24 (Windows).
+The tests never touch the internet: with fake tokens and a temporary `DATA_DIR` they check stdio and HTTP modes (OAuth, PKCE, password, several accounts, `/accounts`, CSRF, public-mode isolation, read-only) and the page translations. GitHub Actions runs them on every push and pull request on Node 22/24 (Linux) and Node 24 (Windows).
 
 ## Project structure
 
@@ -268,6 +270,7 @@ src/
     app.ts              # Express: Streamable HTTP /mcp, OAuth, Instagram login, /accounts
     oauth.ts            # OAuth 2.1 server (DCR + PKCE) for Claude
     pages.ts            # consent and accounts pages (HTML)
+    i18n.ts             # page texts in English, Russian and Uzbek
 test/                   # offline end-to-end tests (node:test)
 .github/workflows/ci.yml
 ```

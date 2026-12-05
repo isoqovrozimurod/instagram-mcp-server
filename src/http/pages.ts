@@ -1,3 +1,5 @@
+import { LANG_NAMES, LANGS, messages, type Lang } from './i18n.js';
+
 export function escapeHtml(value: unknown): string {
   return String(value ?? '')
     .replaceAll('&', '&amp;')
@@ -13,7 +15,7 @@ const STYLE = `
   * { box-sizing: border-box; }
   body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: var(--bg); color: var(--text);
          font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; padding: 24px; }
-  .card { width: 100%; max-width: 440px; background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 28px; }
+  .card { position: relative; width: 100%; max-width: 440px; background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 28px; }
   .logo { width: 44px; height: 44px; border-radius: 12px; background: linear-gradient(45deg,#feda75,#fa7e1e,#d62976,#962fbf,#4f5bd5);
           display: grid; place-items: center; color: #fff; font-weight: 700; font-size: 20px; margin-bottom: 16px; }
   h1 { font-size: 20px; margin: 0 0 8px; }
@@ -39,11 +41,16 @@ const STYLE = `
   .small-text { font-size: 13px; }
   .small { padding: 6px 10px; border-radius: 8px; border: 1px solid var(--border); background: transparent; color: var(--text); cursor: pointer; font-size: 13px; }
   .danger { color: #ff3b30; border-color: #ff3b3055; }
+  .langs { position: absolute; top: 18px; right: 18px; display: flex; gap: 2px; margin: 0; font-size: 12px; }
+  .langs a, .langs button, .langs span { padding: 3px 7px; border-radius: 6px; border: 0; background: transparent; color: var(--muted);
+          font: inherit; font-weight: 600; text-decoration: none; cursor: pointer; }
+  .langs a:hover, .langs button:hover { color: var(--text); }
+  .langs .active { background: var(--border); color: var(--text); cursor: default; }
 `;
 
-function layout(title: string, body: string): string {
+function layout(lang: Lang, title: string, body: string, switcher = ''): string {
   return `<!doctype html>
-<html lang="uz">
+<html lang="${lang}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -51,11 +58,37 @@ function layout(title: string, body: string): string {
 <title>${escapeHtml(title)}</title>
 <style>${STYLE}</style>
 </head>
-<body><main class="card"><div class="logo">IG</div>${body}</main></body>
+<body><main class="card">${switcher}<div class="logo">IG</div>${body}</main></body>
 </html>`;
 }
 
+/** Language links for pages that are reached with GET (home, /accounts). */
+function linkSwitcher(lang: Lang, path: string): string {
+  const items = LANGS.map((l) =>
+    l === lang
+      ? `<span class="active" aria-current="true">${l.toUpperCase()}</span>`
+      : `<a href="${path}?lang=${l}" hreflang="${l}" lang="${l}" title="${escapeHtml(LANG_NAMES[l])}">${l.toUpperCase()}</a>`,
+  );
+  return `<nav class="langs" aria-label="Language">${items.join('')}</nav>`;
+}
+
+/**
+ * Language buttons for the consent page: it belongs to a pending OAuth request,
+ * so the choice is posted together with the request id instead of reloading /authorize.
+ */
+function consentSwitcher(lang: Lang, requestId: string): string {
+  const items = LANGS.map((l) =>
+    l === lang
+      ? `<span class="active" aria-current="true">${l.toUpperCase()}</span>`
+      : `<button name="lang" value="${l}" lang="${l}" title="${escapeHtml(LANG_NAMES[l])}">${l.toUpperCase()}</button>`,
+  );
+  return `<form class="langs" method="post" action="/oauth/consent" aria-label="Language">
+  <input type="hidden" name="request_id" value="${escapeHtml(requestId)}">
+  <input type="hidden" name="action" value="lang">${items.join('')}</form>`;
+}
+
 export interface ConsentPageOptions {
+  lang: Lang;
   requestId: string;
   clientName: string;
   redirectHost: string;
@@ -68,78 +101,86 @@ export interface ConsentPageOptions {
 }
 
 export function consentPage(o: ConsentPageOptions): string {
+  const t = messages(o.lang);
   const buttons: string[] = [];
   if (o.privateMode) {
-    if (o.hasAccounts) buttons.push(`<button class="btn primary" name="action" value="connect">Ulash</button>`);
+    if (o.hasAccounts) buttons.push(`<button class="btn primary" name="action" value="connect">${escapeHtml(t.btnConnect)}</button>`);
     if (o.instagramLogin) {
       buttons.push(
-        `<button class="btn ${o.hasAccounts ? 'secondary' : 'primary'}" name="action" value="instagram">Instagram orqali yangi akkaunt qo‘shish</button>`,
+        `<button class="btn ${o.hasAccounts ? 'secondary' : 'primary'}" name="action" value="instagram">${escapeHtml(t.btnAddWithInstagram)}</button>`,
       );
     }
   } else if (o.instagramLogin) {
-    buttons.push(`<button class="btn primary" name="action" value="instagram">Instagram orqali kirish</button>`);
+    buttons.push(`<button class="btn primary" name="action" value="instagram">${escapeHtml(t.btnLoginWithInstagram)}</button>`);
   }
-  buttons.push(`<button class="btn ghost" name="action" value="deny" formnovalidate>Rad etish</button>`);
-
-  const scopeNote = o.privateMode
-    ? '<p>Parol bilan ulanganda Claude serverdagi <b>barcha</b> Instagram akkauntlardan foydalana oladi (har bir amalda akkaunt nomi tanlanadi).</p>'
-    : '<p>Instagram’ga kirganingizdan keyin Claude faqat <b>o‘zingizning</b> akkauntingiz bilan ishlaydi.</p>';
+  buttons.push(`<button class="btn ghost" name="action" value="deny" formnovalidate>${escapeHtml(t.btnDeny)}</button>`);
 
   return layout(
-    'Instagram MCP — ulanishni tasdiqlash',
-    `<h1>Ulanishni tasdiqlang</h1>
-<p><b>${escapeHtml(o.clientName)}</b> (${escapeHtml(o.redirectHost)}) Instagram akkauntingiz bilan ishlash uchun ruxsat so‘ramoqda:</p>
+    o.lang,
+    t.consentTitle,
+    `<h1>${escapeHtml(t.consentHeading)}</h1>
+<p>${t.consentIntroHtml(escapeHtml(o.clientName), escapeHtml(o.redirectHost))}</p>
 <ul>
-  <li>profil, postlar va statistikani ko‘rish</li>
-  <li>post, Reels, story va karusel nashr qilish</li>
-  <li>izohlar va Direct xabarlarni boshqarish</li>
+  <li>${escapeHtml(t.consentScopeView)}</li>
+  <li>${escapeHtml(t.consentScopePublish)}</li>
+  <li>${escapeHtml(t.consentScopeManage)}</li>
 </ul>
-${scopeNote}
+<p>${o.privateMode ? t.consentPrivateNoteHtml : t.consentPublicNoteHtml}</p>
 ${o.error ? `<div class="error">${escapeHtml(o.error)}</div>` : ''}
 <form method="post" action="/oauth/consent" autocomplete="off">
   <input type="hidden" name="request_id" value="${escapeHtml(o.requestId)}">
   ${
     o.privateMode
-      ? `<label for="password">Server paroli</label>
+      ? `<label for="password">${escapeHtml(t.passwordLabel)}</label>
   <input id="password" type="password" name="password" required autofocus placeholder="MCP_AUTH_PASSWORD">`
       : ''
   }
   ${buttons.join('\n  ')}
 </form>
-<p class="note">Agar bu so‘rovni siz boshlamagan bo‘lsangiz, “Rad etish”ni bosing.</p>`,
+<p class="note">${escapeHtml(t.consentFooter)}</p>`,
+    consentSwitcher(o.lang, o.requestId),
   );
 }
 
-export function messagePage(title: string, message: string): string {
-  return layout(title, `<h1>${escapeHtml(title)}</h1><p>${escapeHtml(message)}</p>`);
+export function messagePage(lang: Lang, title: string, message: string): string {
+  return layout(lang, title, `<h1>${escapeHtml(title)}</h1><p>${escapeHtml(message)}</p>`);
 }
 
-export function homePage(opts: { mcpUrl: string; instagramLogin: boolean; envAccount: boolean; privateMode: boolean }): string {
+export function homePage(
+  lang: Lang,
+  opts: { mcpUrl: string; instagramLogin: boolean; envAccount: boolean; privateMode: boolean },
+): string {
+  const t = messages(lang);
   return layout(
-    'Instagram MCP server',
-    `<h1>Instagram MCP server ishlayapti</h1>
-<p>Claude’da <b>Settings → Connectors → Add custom connector</b> bo‘limiga quyidagi manzilni kiriting:</p>
+    lang,
+    t.homeTitle,
+    `<h1>${escapeHtml(t.homeHeading)}</h1>
+<p>${t.homeAddHtml}</p>
 <p><code>${escapeHtml(opts.mcpUrl)}</code></p>
 <ul>
-  <li>Rejim: <b>${opts.privateMode ? 'shaxsiy (parol bilan, bir nechta akkaunt)' : 'ommaviy (har kim o‘z akkaunti bilan)'}</b></li>
-  <li>Sozlangan akkaunt (IG_ACCESS_TOKEN): <b>${opts.envAccount ? 'bor' : 'yo‘q'}</b></li>
-  <li>“Instagram orqali kirish”: <b>${opts.instagramLogin ? 'yoqilgan' : 'o‘chirilgan'}</b></li>
+  <li>${escapeHtml(t.homeMode)}: <b>${escapeHtml(opts.privateMode ? t.modePrivate : t.modePublic)}</b></li>
+  <li>${escapeHtml(t.homeEnvAccount)}: <b>${escapeHtml(opts.envAccount ? t.yes : t.no)}</b></li>
+  <li>${escapeHtml(t.homeInstagramLogin)}: <b>${escapeHtml(opts.instagramLogin ? t.enabled : t.disabled)}</b></li>
 </ul>
-${opts.privateMode ? '<p><a href="/accounts">Akkauntlarni boshqarish →</a></p>' : ''}`,
+${opts.privateMode ? `<p><a href="/accounts">${escapeHtml(t.homeManageLink)}</a></p>` : ''}`,
+    linkSwitcher(lang, '/'),
   );
 }
 
-export function accountsLoginPage(error?: string): string {
+export function accountsLoginPage(lang: Lang, error?: string): string {
+  const t = messages(lang);
   return layout(
-    'Instagram MCP — akkauntlar',
-    `<h1>Akkauntlarni boshqarish</h1>
-<p>Davom etish uchun server parolini kiriting.</p>
+    lang,
+    t.accountsTitle,
+    `<h1>${escapeHtml(t.accountsLoginHeading)}</h1>
+<p>${escapeHtml(t.accountsLoginText)}</p>
 ${error ? `<div class="error">${escapeHtml(error)}</div>` : ''}
 <form method="post" action="/accounts/login" autocomplete="off">
-  <label for="password">Server paroli</label>
+  <label for="password">${escapeHtml(t.passwordLabel)}</label>
   <input id="password" type="password" name="password" required autofocus placeholder="MCP_AUTH_PASSWORD">
-  <button class="btn primary">Kirish</button>
+  <button class="btn primary">${escapeHtml(t.btnLogIn)}</button>
 </form>`,
+    linkSwitcher(lang, '/accounts'),
   );
 }
 
@@ -149,34 +190,40 @@ export interface AccountRow {
   source: 'env' | 'oauth';
   loginType: string;
   expiresAt?: string;
+  /** Already translated. */
   problem?: string;
 }
 
-export function accountsPage(o: {
-  csrf: string;
-  accounts: AccountRow[];
-  instagramLogin: boolean;
-  mcpUrl: string;
-  notice?: string;
-  error?: string;
-}): string {
+export function accountsPage(
+  lang: Lang,
+  o: {
+    csrf: string;
+    accounts: AccountRow[];
+    instagramLogin: boolean;
+    mcpUrl: string;
+    notice?: string;
+    error?: string;
+  },
+): string {
+  const t = messages(lang);
   const rows = o.accounts
     .map((a) => {
       const meta = [
-        a.source === 'env' ? 'IG_ACCESS_TOKEN' : 'Instagram orqali ulangan',
-        a.loginType === 'facebook' ? 'Facebook Login' : 'Instagram Login',
-        a.expiresAt ? `token ${escapeHtml(a.expiresAt.slice(0, 10))} gacha` : '',
+        a.source === 'env' ? t.viaEnv : t.viaInstagram,
+        a.loginType === 'facebook' ? 'Facebook Login' : a.loginType === 'instagram' ? 'Instagram Login' : '',
+        a.expiresAt ? t.tokenUntil(a.expiresAt.slice(0, 10)) : '',
       ]
         .filter(Boolean)
+        .map(escapeHtml)
         .join(' · ');
       const action =
         a.source === 'oauth'
           ? `<form method="post" action="/accounts/remove" class="inline">
       <input type="hidden" name="csrf" value="${escapeHtml(o.csrf)}">
       <input type="hidden" name="key" value="${escapeHtml(a.key)}">
-      <button class="small danger" title="Serverdan o‘chirish">O‘chirish</button>
+      <button class="small danger" title="${escapeHtml(t.removeTitle)}">${escapeHtml(t.btnRemove)}</button>
     </form>`
-          : '<span class="muted small-text">.env orqali</span>';
+          : `<span class="muted small-text">${escapeHtml(t.managedInEnv)}</span>`;
       return `<li class="row">
     <div><b>${escapeHtml(a.label)}</b><div class="muted small-text">${meta}</div>${
       a.problem ? `<div class="error small-text">${escapeHtml(a.problem)}</div>` : ''
@@ -187,24 +234,26 @@ export function accountsPage(o: {
     .join('\n  ');
 
   return layout(
-    'Instagram MCP — akkauntlar',
-    `<h1>Ulangan akkauntlar</h1>
+    lang,
+    t.accountsTitle,
+    `<h1>${escapeHtml(t.accountsHeading)}</h1>
 ${o.notice ? `<div class="ok">${escapeHtml(o.notice)}</div>` : ''}
 ${o.error ? `<div class="error">${escapeHtml(o.error)}</div>` : ''}
-${o.accounts.length ? `<ul class="rows">\n  ${rows}\n</ul>` : '<p>Hozircha birorta akkaunt ulanmagan.</p>'}
+${o.accounts.length ? `<ul class="rows">\n  ${rows}\n</ul>` : `<p>${escapeHtml(t.accountsEmpty)}</p>`}
 ${
   o.instagramLogin
     ? `<form method="post" action="/accounts/add">
   <input type="hidden" name="csrf" value="${escapeHtml(o.csrf)}">
-  <button class="btn primary">Instagram orqali akkaunt qo‘shish</button>
+  <button class="btn primary">${escapeHtml(t.btnAddAccount)}</button>
 </form>
-<p class="note">Instagram’da boshqa akkauntni qo‘shish uchun avval instagram.com’da o‘sha akkauntga o‘ting (yoki chiqib, qayta kiring).</p>`
-    : '<p class="note">“Instagram orqali kirish” o‘chirilgan: IG_APP_ID va IG_APP_SECRET ni sozlang.</p>'
+<p class="note">${escapeHtml(t.addAccountNote)}</p>`
+    : `<p class="note">${escapeHtml(t.instagramLoginOff)}</p>`
 }
-<p class="note">Claude’da parol bilan ulangan connector barcha akkauntlarni ko‘radi; amallarda <code>account</code> parametri bilan tanlanadi. MCP manzili: <code>${escapeHtml(o.mcpUrl)}</code></p>
+<p class="note">${t.accountsFooterHtml(escapeHtml(o.mcpUrl))}</p>
 <form method="post" action="/accounts/logout">
   <input type="hidden" name="csrf" value="${escapeHtml(o.csrf)}">
-  <button class="btn ghost">Chiqish</button>
+  <button class="btn ghost">${escapeHtml(t.btnLogOut)}</button>
 </form>`,
+    linkSwitcher(lang, '/accounts'),
   );
 }

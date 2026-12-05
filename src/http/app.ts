@@ -10,6 +10,7 @@ import { accountLabel, ENV_ACCOUNT_KEY, type AccessScope, type AccountManager } 
 import { graphFetch } from '../instagram/graph.js';
 import { createInstagramServer } from '../server.js';
 import type { JsonStore, StoredAccount } from '../store.js';
+import { isLang, messages, pickLang, rememberLang, type Lang } from './i18n.js';
 import { McpOAuthProvider, randomToken, safeEqual } from './oauth.js';
 import { accountsLoginPage, accountsPage, homePage, messagePage, type AccountRow } from './pages.js';
 
@@ -68,6 +69,9 @@ export function validateHttpConfig(): string[] {
   return problems;
 }
 
+/** Error codes passed from the Instagram callback to /accounts. */
+type AccountsError = 'cancelled' | 'nocode' | 'notallowed' | 'failed';
+
 interface InstagramLoginResult {
   token: string;
   expiresInSeconds?: number;
@@ -99,6 +103,13 @@ export function createHttpApp(store: JsonStore, accounts: AccountManager) {
     }),
   );
 
+  // ?lang=en|ru|uz on any page: remember the choice for the following pages.
+  app.use((req, res, next) => {
+    const lang = req.query?.lang;
+    if (isLang(lang)) rememberLang(res, lang);
+    next();
+  });
+
   // OAuth 2.1 endpoints: /.well-known/*, /authorize, /token, /register, /revoke
   app.use('/authorize', securityHeaders);
   app.use(
@@ -113,8 +124,12 @@ export function createHttpApp(store: JsonStore, accounts: AccountManager) {
 
   const consentLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 30, standardHeaders: 'draft-8', legacyHeaders: false });
   const form = express.urlencoded({ extended: false, limit: '10kb' });
-  const expired = (res: Response) =>
-    res.status(400).type('html').send(messagePage('So‘rov muddati tugagan', 'Claude’ga qaytib, ulanishni qaytadan boshlang.'));
+  /** Language and texts for a page answering this request. */
+  const tr = (req: Request, lang: Lang = pickLang(req)) => ({ lang, m: messages(lang) });
+  const expired = (req: Request, res: Response) => {
+    const { lang, m } = tr(req);
+    res.status(400).type('html').send(messagePage(lang, m.expiredTitle, m.expiredText));
+  };
 
   // ---- "Login with Instagram" helpers ----
   function instagramAuthorizeUrl(state: string): string {
@@ -205,18 +220,20 @@ export function createHttpApp(store: JsonStore, accounts: AccountManager) {
   /** Session + CSRF check for the POST forms of /accounts. Sends the response itself when it fails. */
   function requireAdmin(req: Request, res: Response): { id: string; csrf: string } | undefined {
     const s = adminSession(req);
+    const { lang, m } = tr(req);
     if (!s) {
-      res.status(401).type('html').send(accountsLoginPage('Sessiya tugagan. Qaytadan kiring.'));
+      res.status(401).type('html').send(accountsLoginPage(lang, m.sessionExpired));
       return undefined;
     }
     if (!safeEqual(String(req.body?.csrf ?? ''), s.csrf)) {
-      res.status(403).type('html').send(messagePage('Ruxsat yo‘q', 'Formani sahifani yangilab, qaytadan yuboring.'));
+      res.status(403).type('html').send(messagePage(lang, m.forbiddenTitle, m.forbiddenText));
       return undefined;
     }
     return s;
   }
 
-  async function renderAccounts(res: Response, csrf: string, notice?: string, error?: string, status = 200): Promise<void> {
+  async function renderAccounts(req: Request, res: Response, csrf: string, notice?: string, error?: string, status = 200): Promise<void> {
+    const { lang, m } = tr(req);
     const list = await accounts.listAccessible({ admin: true });
     const rows: AccountRow[] = list.map((a: StoredAccount) => ({
       key: a.key,
@@ -224,25 +241,37 @@ export function createHttpApp(store: JsonStore, accounts: AccountManager) {
       source: a.source,
       loginType: a.loginType,
       expiresAt: a.expiresAt ? new Date(a.expiresAt).toISOString() : undefined,
-      problem: a.lastRefreshError ? `Tokenni yangilashda xato: ${a.lastRefreshError}` : undefined,
+      problem: a.lastRefreshError ? m.refreshError(a.lastRefreshError) : undefined,
     }));
     if (config.accessToken && !list.some((a) => a.source === 'env')) {
-      rows.unshift({ key: ENV_ACCOUNT_KEY, label: 'IG_ACCESS_TOKEN', source: 'env', loginType: '-', problem: 'Token ishlamayapti (server logini ko‘ring).' });
+      rows.unshift({ key: ENV_ACCOUNT_KEY, label: 'IG_ACCESS_TOKEN', source: 'env', loginType: '-', problem: m.envTokenBroken });
     }
     res
       .status(status)
       .type('html')
-      .send(accountsPage({ csrf, accounts: rows, instagramLogin, mcpUrl: mcpUrl.href, notice, error }));
+      .send(accountsPage(lang, { csrf, accounts: rows, instagramLogin, mcpUrl: mcpUrl.href, notice, error }));
   }
 
   // ---- consent form ----
   app.post('/oauth/consent', securityHeaders, consentLimiter, form, async (req, res) => {
     const p = provider.getPending(req.body?.request_id);
     if (!p) {
-      expired(res);
+      expired(req, res);
       return;
     }
     const action = String(req.body?.action ?? '');
+
+    // Language switch on the consent page (no password needed: it only re-renders the page).
+    if (action === 'lang') {
+      const lang = req.body?.lang;
+      if (isLang(lang)) {
+        p.lang = lang;
+        rememberLang(res, lang);
+      }
+      provider.renderConsent(res, p);
+      return;
+    }
+    const { lang, m } = tr(req, p.lang ?? pickLang(req));
 
     if (action === 'deny') {
       res.redirect(303, provider.deny(p));
@@ -252,9 +281,9 @@ export function createHttpApp(store: JsonStore, accounts: AccountManager) {
     if (privateMode && !safeEqual(String(req.body?.password ?? ''), config.authPassword!)) {
       log(`Wrong MCP_AUTH_PASSWORD on consent page (ip ${req.ip}).`);
       if (provider.registerFailedAttempt(p)) {
-        res.status(403).type('html').send(messagePage('Juda ko‘p urinish', 'Parol bir necha marta noto‘g‘ri kiritildi. Ulanishni qaytadan boshlang.'));
+        res.status(403).type('html').send(messagePage(lang, m.tooManyTitle, m.tooManyText));
       } else {
-        provider.renderConsent(res, p, 'Parol noto‘g‘ri.', 401);
+        provider.renderConsent(res, p, m.wrongPassword, 401);
       }
       return;
     }
@@ -265,8 +294,8 @@ export function createHttpApp(store: JsonStore, accounts: AccountManager) {
       let key: string;
       try {
         key = accounts.defaultKey(scope);
-      } catch (err) {
-        provider.renderConsent(res, p, (err as Error).message, 400);
+      } catch {
+        provider.renderConsent(res, p, m.noAccountsYet, 400);
         return;
       }
       if (key === ENV_ACCOUNT_KEY) {
@@ -275,7 +304,7 @@ export function createHttpApp(store: JsonStore, accounts: AccountManager) {
         } catch (err) {
           const other = accounts.oauthAccounts()[0];
           if (!other) {
-            provider.renderConsent(res, p, `Sozlangan token (IG_ACCESS_TOKEN) ishlamadi: ${(err as Error).message}`, 502);
+            provider.renderConsent(res, p, m.envTokenFailed((err as Error).message), 502);
             return;
           }
           log(`IG_ACCESS_TOKEN account unavailable, defaulting to ${accountLabel(other)}: ${(err as Error).message}`);
@@ -292,7 +321,7 @@ export function createHttpApp(store: JsonStore, accounts: AccountManager) {
       return;
     }
 
-    provider.renderConsent(res, p, 'Noma’lum amal.', 400);
+    provider.renderConsent(res, p, m.unknownAction, 400);
   });
 
   // ---- "Login with Instagram" callback (from the consent form or from /accounts) ----
@@ -302,22 +331,32 @@ export function createHttpApp(store: JsonStore, accounts: AccountManager) {
     gcAdmin();
     const fromAccountsPage = !p && pendingAdds.delete(state);
     if (!p && !fromAccountsPage) {
-      expired(res);
+      expired(req, res);
       return;
     }
-    const fail = (message: string, status = 502) => {
-      if (p) provider.renderConsent(res, p, message, status);
-      else res.redirect(303, `/accounts?error=${encodeURIComponent(message)}`);
+    const { m } = tr(req, p?.lang ?? pickLang(req));
+    /**
+     * Shows an error: on the consent page, or on /accounts. /accounts gets only an
+     * error code (never free text in the URL) and translates it itself.
+     */
+    const fail = (code: AccountsError, message: string, status = 502, username?: string) => {
+      if (p) {
+        provider.renderConsent(res, p, message, status);
+        return;
+      }
+      const q = new URLSearchParams({ error: code });
+      if (username) q.set('u', username);
+      res.redirect(303, `/accounts?${q}`);
     };
 
     if (req.query.error) {
       if (p) res.redirect(303, provider.deny(p, String(req.query.error_description ?? 'Instagram login was cancelled')));
-      else fail('Instagram orqali kirish bekor qilindi.');
+      else fail('cancelled', m.igCancelled);
       return;
     }
     const code = String(req.query.code ?? '').replace(/#_$/, '');
     if (!code) {
-      fail('Instagram javobida kod yo‘q.', 400);
+      fail('nocode', m.igNoCode, 400);
       return;
     }
     try {
@@ -325,7 +364,7 @@ export function createHttpApp(store: JsonStore, accounts: AccountManager) {
       if (!usernameAllowed(login.username)) {
         log(`Rejected Instagram login for @${login.username}: not in ALLOWED_INSTAGRAM_USERNAMES.`);
         if (p) res.redirect(303, provider.deny(p, 'This Instagram account is not allowed on this server'));
-        else fail(`@${login.username} bu serverda ruxsat etilmagan (ALLOWED_INSTAGRAM_USERNAMES).`, 403);
+        else fail('notallowed', m.igNotAllowed(`@${login.username}`), 403, login.username);
         return;
       }
       const account = accounts.saveOAuthAccount(login);
@@ -334,11 +373,11 @@ export function createHttpApp(store: JsonStore, accounts: AccountManager) {
         // Private mode: admin connection, defaulting to the account just added. Public mode: only this account.
         res.redirect(303, provider.complete(p, account.key, privateMode));
       } else {
-        res.redirect(303, `/accounts?added=${encodeURIComponent(accountLabel(account))}`);
+        res.redirect(303, `/accounts?added=${encodeURIComponent(account.key)}`);
       }
     } catch (err) {
       log('Instagram login failed:', (err as Error).message);
-      fail(`Instagram orqali kirishda xato: ${(err as Error).message}`);
+      fail('failed', m.igFailed((err as Error).message));
     }
   });
 
@@ -346,12 +385,10 @@ export function createHttpApp(store: JsonStore, accounts: AccountManager) {
   const accountsLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 60, standardHeaders: 'draft-8', legacyHeaders: false });
   const loginLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 10, standardHeaders: 'draft-8', legacyHeaders: false, skipSuccessfulRequests: true });
 
-  app.use('/accounts', securityHeaders, accountsLimiter, (_req, res, next) => {
+  app.use('/accounts', securityHeaders, accountsLimiter, (req, res, next) => {
     if (!privateMode) {
-      res
-        .status(404)
-        .type('html')
-        .send(messagePage('Sahifa yoqilmagan', 'Akkauntlarni boshqarish sahifasi faqat MCP_AUTH_PASSWORD o‘rnatilganda ishlaydi.'));
+      const { lang, m } = tr(req);
+      res.status(404).type('html').send(messagePage(lang, m.pageDisabledTitle, m.pageDisabledText));
       return;
     }
     next();
@@ -359,19 +396,30 @@ export function createHttpApp(store: JsonStore, accounts: AccountManager) {
 
   app.get('/accounts', async (req, res) => {
     const s = adminSession(req);
+    const { lang, m } = tr(req);
     if (!s) {
-      res.type('html').send(accountsLoginPage());
+      res.type('html').send(accountsLoginPage(lang));
       return;
     }
-    const added = typeof req.query.added === 'string' ? `${req.query.added} qo‘shildi.` : undefined;
-    const error = typeof req.query.error === 'string' ? req.query.error.slice(0, 300) : undefined;
-    await renderAccounts(res, s.csrf, added, error);
+    const addedAccount = typeof req.query.added === 'string' ? store.getAccount(req.query.added) : undefined;
+    const added = addedAccount ? m.accountAdded(accountLabel(addedAccount)) : undefined;
+    const u = typeof req.query.u === 'string' ? req.query.u.replace(/[^\w.]/g, '').slice(0, 30) : '';
+    const errors: Record<AccountsError, string> = {
+      cancelled: m.igCancelled,
+      nocode: m.igNoCode,
+      notallowed: m.igNotAllowed(`@${u}`),
+      failed: m.igFailedGeneric,
+    };
+    const errorCode = String(req.query.error ?? '');
+    const error = Object.hasOwn(errors, errorCode) ? errors[errorCode as AccountsError] : undefined;
+    await renderAccounts(req, res, s.csrf, added, error);
   });
 
   app.post('/accounts/login', loginLimiter, form, (req, res) => {
     if (!safeEqual(String(req.body?.password ?? ''), config.authPassword!)) {
       log(`Wrong MCP_AUTH_PASSWORD on /accounts (ip ${req.ip}).`);
-      res.status(401).type('html').send(accountsLoginPage('Parol noto‘g‘ri.'));
+      const { lang, m } = tr(req);
+      res.status(401).type('html').send(accountsLoginPage(lang, m.wrongPassword));
       return;
     }
     gcAdmin();
@@ -393,7 +441,7 @@ export function createHttpApp(store: JsonStore, accounts: AccountManager) {
     const s = requireAdmin(req, res);
     if (!s) return;
     if (!instagramLogin) {
-      void renderAccounts(res, s.csrf, undefined, '“Instagram orqali kirish” o‘chirilgan: IG_APP_ID va IG_APP_SECRET ni sozlang.', 400);
+      void renderAccounts(req, res, s.csrf, undefined, tr(req).m.instagramLoginOff, 400);
       return;
     }
     const state = randomToken(32);
@@ -407,12 +455,12 @@ export function createHttpApp(store: JsonStore, accounts: AccountManager) {
     const key = String(req.body?.key ?? '');
     const acc = store.getAccount(key);
     if (!acc || acc.source !== 'oauth') {
-      await renderAccounts(res, s.csrf, undefined, 'Bu akkauntni bu yerdan o‘chirib bo‘lmaydi (IG_ACCESS_TOKEN akkaunti .env orqali boshqariladi).', 400);
+      await renderAccounts(req, res, s.csrf, undefined, tr(req).m.cannotRemoveEnv, 400);
       return;
     }
     store.deleteAccount(key);
     log(`Instagram account ${accountLabel(acc)} removed from the server.`);
-    await renderAccounts(res, s.csrf, `${accountLabel(acc)} serverdan o‘chirildi.`);
+    await renderAccounts(req, res, s.csrf, tr(req).m.accountRemoved(accountLabel(acc)));
   });
 
   // ---- MCP endpoint (Streamable HTTP, stateless) ----
@@ -456,8 +504,8 @@ export function createHttpApp(store: JsonStore, accounts: AccountManager) {
     res.json({ ok: true, version: SERVER_VERSION });
   });
 
-  app.get('/', securityHeaders, (_req, res) => {
-    res.type('html').send(homePage({ mcpUrl: mcpUrl.href, instagramLogin, envAccount: Boolean(config.accessToken), privateMode }));
+  app.get('/', securityHeaders, (req, res) => {
+    res.type('html').send(homePage(pickLang(req), { mcpUrl: mcpUrl.href, instagramLogin, envAccount: Boolean(config.accessToken), privateMode }));
   });
 
   return { app, mcpUrl, instagramRedirectUri };

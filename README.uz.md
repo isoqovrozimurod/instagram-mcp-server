@@ -156,6 +156,8 @@ Oldiga HTTPS beradigan reverse proxy (Caddy, Nginx, Cloudflare) qo'ying. Ma'lumo
    - shaxsiy rejimda parolni kiriting va **"Ulash"** (mavjud akkauntlar bilan) yoki **"Instagram orqali yangi akkaunt qo'shish"** tugmasini bosing;
    - ommaviy rejimda **"Instagram orqali kirish"** tugmasini bosing.
 
+Server sahifalari (ulanish sahifasi, `/accounts`, bosh sahifa) o'zbek, rus va ingliz tillarida: til brauzer sozlamasiga qarab tanlanadi, burchakdagi **EN · RU · UZ** tugmalari bilan almashtiriladi.
+
 Shu connector Claude Desktop va mobil ilovada ham avtomatik paydo bo'ladi: bir marta claude.ai'da ulasangiz yetarli.
 
 ### Bir nechta akkaunt: "Instagram orqali kirish"
@@ -248,7 +250,7 @@ Instagram login tokenlari 60 kun amal qiladi va server ularni avtomatik yangilab
 npm test
 ```
 
-Testlar internetga chiqmaydi: soxta tokenlar va vaqtinchalik `DATA_DIR` bilan stdio va HTTP rejimlarini (OAuth, PKCE, parol, bir nechta akkaunt, `/accounts`, CSRF, ommaviy rejim izolyatsiyasi, read-only) tekshiradi. GitHub Actions har bir push va pull request'da Node 22/24 (Linux) va Node 24 (Windows) da ishga tushiradi.
+Testlar internetga chiqmaydi: soxta tokenlar va vaqtinchalik `DATA_DIR` bilan stdio va HTTP rejimlarini (OAuth, PKCE, parol, bir nechta akkaunt, `/accounts`, CSRF, ommaviy rejim izolyatsiyasi, read-only) va sahifa tarjimalarini tekshiradi. GitHub Actions har bir push va pull request'da Node 22/24 (Linux) va Node 24 (Windows) da ishga tushiradi.
 
 ## Loyiha tuzilishi
 
@@ -268,6 +270,7 @@ src/
     app.ts              # Express: Streamable HTTP /mcp, OAuth, Instagram login, /accounts
     oauth.ts            # OAuth 2.1 server (DCR + PKCE) Claude uchun
     pages.ts            # ulanish va akkauntlar sahifalari (HTML)
+    i18n.ts             # sahifa matnlari: ingliz, rus va o'zbek tillarida
 test/                   # oflayn e2e testlar (node:test)
 .github/workflows/ci.yml
 ```
